@@ -8,6 +8,7 @@ class WalineComment {
     required this.nick,
     required this.insertedAt,
     this.rid,
+    this.pid,
     this.link,
     this.avatar,
     this.addr,
@@ -27,6 +28,7 @@ class WalineComment {
           : json['nick'] as String,
       insertedAt: _parseTime(json),
       rid: json['rid'] == null ? null : '${json['rid']}',
+      pid: json['pid'] == null ? null : '${json['pid']}',
       link: json['link'] as String?,
       avatar: json['avatar'] as String?,
       // Only present for registered users (matched by user_id on the
@@ -65,8 +67,11 @@ class WalineComment {
   final String nick;
   final DateTime insertedAt;
 
-  /// Parent comment id when this is a reply; null for top-level comments.
+  /// Root comment id of the thread; null for top-level comments.
   final String? rid;
+
+  /// Directly replied-to comment id; differs from [rid] for nested replies.
+  final String? pid;
   final String? link;
   final String? avatar;
 
@@ -80,6 +85,27 @@ class WalineComment {
   final String? label;
 
   bool get isReply => rid != null && rid!.isNotEmpty;
+}
+
+/// Resolves the root comment id to send as Waline's `rid` when replying to
+/// [target]. Waline's public list only attaches replies whose `rid` points at
+/// a root comment; a reply-to-reply must therefore carry the root id, with
+/// the directly replied-to comment id going into `pid`.
+///
+/// [loaded] is the flat list currently on screen. When an ancestor is not
+/// loaded, its id is returned as the best available root.
+String walineRootId(WalineComment target, List<WalineComment> loaded) {
+  final byId = {for (final c in loaded) c.objectId: c};
+  final seen = <String>{target.objectId};
+  var current = target;
+  while (true) {
+    final rid = current.rid;
+    if (rid == null || rid.isEmpty || !seen.add(rid)) break;
+    final parent = byId[rid];
+    if (parent == null) return rid;
+    current = parent;
+  }
+  return current.objectId;
 }
 
 /// One page of comments plus paging info.
@@ -187,11 +213,14 @@ class WalineClient {
     }
   }
 
-  /// Posts a comment. [rid] replies to an existing comment.
+  /// Posts a comment. [rid] is the root comment of the thread and [pid] the
+  /// comment being replied to directly; both are the same when replying to a
+  /// top-level comment. Use [walineRootId] to derive [rid] for nested replies.
   Future<WalineComment> postComment({
     required String content,
     required String nick,
     String? rid,
+    String? pid,
   }) async {
     try {
       final res = await _dio.post(
@@ -211,6 +240,7 @@ class WalineClient {
           'link': '',
           'ua': 'MediaryApp',
           if (rid != null && rid.isNotEmpty) 'rid': rid,
+          if (pid != null && pid.isNotEmpty) 'pid': pid,
         },
         options: Options(
           receiveTimeout: const Duration(seconds: 15),

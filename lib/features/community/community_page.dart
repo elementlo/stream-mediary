@@ -38,9 +38,13 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
   bool _loading = false;
   String? _error;
 
-  /// Reply target while the composer sheet is open; null means a new
-  /// top-level post.
+  /// Directly replied-to comment while the composer sheet is open; null means
+  /// a new top-level post.
   String? _replyTo;
+
+  /// Root id of the thread being replied to. Waline needs this as `rid` so a
+  /// reply-to-reply is not dropped from the public comment list.
+  String? _replyRoot;
 
   /// Guards the one-time bootstrap (seed nickname + cache load + silent
   /// refresh), which must run after the first frame — mutating controllers
@@ -152,12 +156,20 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
 
     final client = ref.read(walineClientProvider);
     try {
-      await client.postComment(content: content, nick: nick, rid: _replyTo);
+      await client.postComment(
+        content: content,
+        nick: nick,
+        rid: _replyRoot,
+        pid: _replyTo,
+      );
       await ref.read(settingsRepositoryProvider).setBoardNick(nick);
       ref.invalidate(boardNickProvider);
       if (!mounted) return true;
       _contentController.clear();
-      setState(() => _replyTo = null);
+      setState(() {
+        _replyTo = null;
+        _replyRoot = null;
+      });
       // The new comment must appear: drop the shared prefetch and refetch.
       ref.invalidate(boardPrefetchProvider);
       await _applyPrefetch(silent: true);
@@ -175,7 +187,10 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
 
   Future<void> _openComposer({WalineComment? replyTo}) async {
     final l10n = AppLocalizations.of(context);
-    setState(() => _replyTo = replyTo?.objectId);
+    setState(() {
+      _replyTo = replyTo?.objectId;
+      _replyRoot = replyTo == null ? null : walineRootId(replyTo, _comments);
+    });
     // Seed the remembered nickname before the sheet opens.
     if (_nickController.text.isEmpty) {
       final nick = await ref.read(boardNickProvider.future);
@@ -209,7 +224,10 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
     );
 
     if (mounted) {
-      setState(() => _replyTo = null);
+      setState(() {
+        _replyTo = null;
+        _replyRoot = null;
+      });
     }
   }
 
@@ -695,7 +713,10 @@ class _CommentThreadState extends State<_CommentThread> {
                         for (final r in widget.replies)
                           _ReplyTile(
                             comment: r,
-                            mentionNick: widget.nickOf(r.rid),
+                            // `pid` names the direct parent; `rid` only the
+                            // thread root. Fall back for older replies that
+                            // were posted before we sent `pid`.
+                            mentionNick: widget.nickOf(r.pid ?? r.rid),
                             onReply: widget.onReply,
                             replyLabel: widget.replyLabel,
                           ),

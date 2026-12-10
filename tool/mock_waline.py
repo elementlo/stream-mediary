@@ -63,6 +63,7 @@ class Handler(BaseHTTPRequestHandler):
                 "nick": payload.get("nick", "anonymous"),
                 "insertedAt": "2026-09-18T05:00:00.000Z",
                 "rid": payload.get("rid"),
+                "pid": payload.get("pid"),
                 "link": None,
                 "avatar": None,
             }
