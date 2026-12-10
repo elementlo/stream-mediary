@@ -1,0 +1,49 @@
+name: Provide unzip
+description: >
+  Exposes an `unzip` command backed by the pre-installed 7-Zip. The Git Bash on
+  the 20261207 Windows runner image no longer ships `unzip`, which
+  subosito/flutter-action needs to extract the Flutter SDK zip.
+
+runs:
+  using: composite
+  steps:
+    - name: Install unzip shim
+      shell: pwsh
+      run: |
+        $sevenZip = "C:\Program Files\7-Zip\7z.exe"
+        if (-not (Test-Path $sevenZip)) {
+          throw "7-Zip not found at $sevenZip"
+        }
+        if (Get-Command unzip -ErrorAction SilentlyContinue) {
+          Write-Host "unzip already available; nothing to do."
+          exit 0
+        }
+        $shimDir = Join-Path $env:RUNNER_TEMP "unzip-shim"
+        New-Item -ItemType Directory -Force -Path $shimDir | Out-Null
+        $shim = @'
+        #!/usr/bin/env bash
+        # unzip shim backed by 7-Zip (.github/actions/provide-unzip).
+        set -e
+        archive=""
+        dest=""
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            -d) dest="$2"; shift 2 ;;
+            -*) shift ;;
+            *) archive="$1"; shift ;;
+          esac
+        done
+        if command -v cygpath >/dev/null 2>&1; then
+          archive="$(cygpath -u "$archive")"
+          [ -n "$dest" ] && dest="$(cygpath -u "$dest")"
+        fi
+        args=(x -y -bso0 -bsp0)
+        [ -n "$dest" ] && args+=("-o$dest")
+        exec "/c/Program Files/7-Zip/7z.exe" "${args[@]}" "$archive"
+        '@
+        # Strip the YAML indentation and force LF endings: a CRLF shebang
+        # breaks execution under Git Bash.
+        $shim = ($shim -split "`n" | ForEach-Object { $_ -replace '^        ', '' }) -join "`n"
+        $shim = $shim -replace "`r`n", "`n"
+        [System.IO.File]::WriteAllText("$shimDir\unzip", $shim)
+        Add-Content -Path $env:GITHUB_PATH -Value $shimDir
