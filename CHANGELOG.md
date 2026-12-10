@@ -12,6 +12,23 @@ Concise bilingual changelog. The website's "What's New" section parses this file
 First line of each bullet is Chinese, the indented second line is English.
 Kind headings must contain one of Added/Changed/Fixed. -->
 
+## [0.4.1] - 2026-12-10
+
+### 新增 / Added
+
+- 内置播放器新增播放控制遮罩层：进度条、播放/暂停、音量、进度时间与全屏。
+  Built-in player gains a control overlay: seek bar, play/pause, volume, time and fullscreen.
+
+### 改进 / Changed
+
+- 桌面端鼠标移出播放器时控制层与指针自动隐藏，移回即显示。
+  On desktop the overlay and cursor hide when the mouse leaves the player, and return on hover.
+
+### 修复 / Fixed
+
+- 修复关闭播放器后视频仍在后台播放、声音不停止的问题。
+  Fixed playback (and its audio) continuing in the background after closing the player.
+
 ## [0.4.0] - 2026-10-16
 
 ### 新增 / Added
