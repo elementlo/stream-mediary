@@ -818,6 +818,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get communityEmptyHint => 'Be the first to post';
 
   @override
+  String get communityDuplicate =>
+      'This message has already been posted. Please don\'t post duplicates.';
+
+  @override
   String get emojiButton => 'Emoji';
 
   @override

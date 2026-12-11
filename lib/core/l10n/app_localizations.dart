@@ -1562,6 +1562,12 @@ abstract class AppLocalizations {
   /// **'来发布第一条留言吧'**
   String get communityEmptyHint;
 
+  /// No description provided for @communityDuplicate.
+  ///
+  /// In zh, this message translates to:
+  /// **'这条留言已经发布过了，请勿重复发布'**
+  String get communityDuplicate;
+
   /// No description provided for @emojiButton.
   ///
   /// In zh, this message translates to:

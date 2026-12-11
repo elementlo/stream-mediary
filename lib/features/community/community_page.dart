@@ -177,9 +177,14 @@ class _CommunityPageState extends ConsumerState<CommunityPage> {
     } catch (e, st) {
       logUserError('Post message', e, st);
       if (mounted) {
-        setState(
-          () => _error = AppLocalizations.of(context).errorCommunityUnavailable,
-        );
+        final l10n = AppLocalizations.of(context);
+        // Waline rejects identical content from the same author; surface
+        // that specific reason instead of the generic "service unavailable".
+        final message =
+            e is WalineException && e.message.contains('Duplicate Content')
+                ? l10n.communityDuplicate
+                : l10n.errorCommunityUnavailable;
+        setState(() => _error = message);
       }
       return false;
     }

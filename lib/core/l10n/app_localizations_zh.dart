@@ -783,6 +783,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get communityEmptyHint => '来发布第一条留言吧';
 
   @override
+  String get communityDuplicate => '这条留言已经发布过了，请勿重复发布';
+
+  @override
   String get emojiButton => '表情';
 
   @override

@@ -299,6 +299,7 @@
   "communityPageInfo": "Page {page} of {total}",
   "communityEmpty": "No messages yet",
   "communityEmptyHint": "Be the first to post",
+  "communityDuplicate": "This message has already been posted. Please don't post duplicates.",
   "emojiButton": "Emoji",
   "emojiHide": "Hide emoji",
   "timeJustNow": "just now",

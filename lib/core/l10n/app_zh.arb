@@ -345,6 +345,7 @@
   },
   "communityEmpty": "还没有留言",
   "communityEmptyHint": "来发布第一条留言吧",
+  "communityDuplicate": "这条留言已经发布过了，请勿重复发布",
   "emojiButton": "表情",
   "emojiHide": "收起表情",
   "timeJustNow": "刚刚",
