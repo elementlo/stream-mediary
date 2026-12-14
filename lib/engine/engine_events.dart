@@ -75,3 +75,16 @@ class ErrorOccurredEvent extends EngineEvent {
 
   final String message;
 }
+
+/// A queued task was moved to the front/back of the waiting queue.
+///
+/// Emitted before the reorder is persisted so the list can re-sort
+/// immediately instead of waiting for the database stream.
+class TaskReorderedEvent extends EngineEvent {
+  const TaskReorderedEvent({
+    required super.taskId,
+    required this.queueOrder,
+  });
+
+  final int queueOrder;
+}

@@ -905,7 +905,9 @@ class DownloadEngine {
     _runtimes[id] = runtime;
 
     record.state = TaskState.queued;
-    record.queueOrder = DateTime.now().microsecondsSinceEpoch;
+    // Milliseconds, like startTask: mixing microseconds here would make a
+    // retried task sort ahead of every freshly queued one.
+    record.queueOrder = DateTime.now().millisecondsSinceEpoch;
     record.errorMsg = null;
     await _store.saveTask(record);
     _emit(TaskStateChangedEvent(taskId: id, state: TaskState.queued));
@@ -1083,20 +1085,52 @@ class DownloadEngine {
     ).toString();
   }
 
-  Future<void> moveQueuedTask(String id, {required bool first}) async {
-    final record = await _store.loadTask(id);
-    if (record == null || record.state != TaskState.queued) return;
-    final tasks = await _store.loadAllTasks();
-    final orders = tasks
-        .where((t) => t.state == TaskState.queued)
-        .map((t) => t.queueOrder)
-        .toList();
-    if (orders.isEmpty) return;
-    record.queueOrder = first
+  /// Moves a queued task to the front or the back of the waiting queue.
+  ///
+  /// Returns false when the task is not queued or already sits at the
+  /// requested end, so the UI can say so instead of appearing to do nothing.
+  ///
+  /// The in-memory record is authoritative (same reasoning as [pauseTask]):
+  /// a store reload can lag behind a just-issued reorder and would compute
+  /// the new position from stale orders. The semaphore waiter is updated
+  /// before the write is awaited so admission order changes immediately.
+  Future<bool> moveQueuedTask(String id, {required bool first}) async {
+    final runtime = _runtimes[id];
+    final record = runtime?.record ?? await _store.loadTask(id);
+    if (record == null || record.state != TaskState.queued) return false;
+
+    // Compare against the live queue, not the persisted snapshot: tasks
+    // admitted moments ago may still be persisted as queued.
+    final queued = <String, int>{};
+    for (final entry in _runtimes.entries) {
+      if (entry.key == id) continue;
+      final other = entry.value;
+      if (other.state != TaskState.queued) continue;
+      final otherRecord = other.record ?? await _store.loadTask(entry.key);
+      if (otherRecord != null) queued[entry.key] = otherRecord.queueOrder;
+    }
+    if (queued.isEmpty) {
+      // Nothing else waiting: the task is already at both ends.
+      return false;
+    }
+    final orders = queued.values.toList();
+    final target = first
         ? orders.reduce((a, b) => a < b ? a : b) - 1
         : orders.reduce((a, b) => a > b ? a : b) + 1;
+    // Already at that end? Comparing the computed value alone is not enough:
+    // orders are millisecond timestamps, so a task created 1ms after the
+    // current leader would land on exactly `min - 1` without moving.
+    final atEnd = first
+        ? queued.values.every((o) => o >= record.queueOrder)
+        : queued.values.every((o) => o <= record.queueOrder);
+    if (atEnd) return false;
+
+    record.queueOrder = target;
+    record.updatedAt = DateTime.now().millisecondsSinceEpoch;
+    _taskSemaphore.reorder(id, target);
+    _emit(TaskReorderedEvent(taskId: id, queueOrder: target));
     await _store.saveTask(record);
-    _taskSemaphore.reorder(id, record.queueOrder);
+    return true;
   }
 
   /// Replace an expired source. Existing bytes are reused only when every
