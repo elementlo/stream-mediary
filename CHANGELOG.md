@@ -12,6 +12,18 @@ Concise bilingual changelog. The website's "What's New" section parses this file
 First line of each bullet is Chinese, the indented second line is English.
 Kind headings must contain one of Added/Changed/Fixed. -->
 
+## [0.4.3] - 2026-12-14
+
+### 修复 / Fixed
+
+- 修复排队任务点击「优先下载」「移到末尾」后下载顺序不变的问题。
+  Fixed "Prioritize" / "Move to end" on queued tasks not changing the download order.
+
+### 改进 / Changed
+
+- 调整队列顺序后列表立即重排，并提示是否已移到队首/队尾。
+  The list re-sorts instantly after a queue change and confirms whether the task moved.
+
 ## [0.4.2] - 2026-12-11
 
 ### 修复 / Fixed
