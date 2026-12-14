@@ -435,10 +435,128 @@ seg0.ts
     );
     final retried = (await store.loadTask('old'))!.queueOrder;
     final fresh = (await store.loadTask('fresh'))!.queueOrder;
-    // Both must use the same clock unit, otherwise the retried task jumps
-    // ahead of everything queued after it.
+    // Queue orders come from one monotonic counter, so a retry never jumps
+    // ahead of tasks queued after it.
     expect(retried, lessThan(fresh));
     await engine.dispose();
+  });
+
+  test('tasks created in the same millisecond keep insertion order', () async {
+    server.segments[0] = List.filled(16, 7);
+    server.playlist = '''
+#EXTM3U
+#EXT-X-TARGETDURATION:2
+#EXTINF:2,
+seg0.ts
+#EXT-X-ENDLIST
+''';
+    await server.start();
+    final store = InMemoryTaskStore();
+    final engine = DownloadEngine(
+      store: store,
+      config: const EngineConfig(preferMp4: false, taskConcurrency: 1),
+      defaultSaveDir: tempDir.path,
+    )..setQueueAllowed(false);
+    final playlist =
+        (await engine.parseForPreview(
+          '${server.baseUrl}/index.m3u8',
+        ) as MediaParseResult).media;
+    final downloading = <String>[];
+    final completed = <String>[];
+    final sub = engine.events.listen((event) {
+      if (event is TaskStateChangedEvent &&
+          event.state == TaskState.downloading) {
+        downloading.add(event.taskId);
+      }
+      if (event is TaskCompletedEvent) completed.add(event.taskId);
+    });
+    const ids = ['t0', 't1', 't2', 't3', 't4'];
+    for (final id in ids) {
+      await engine.startTask(
+        id: id,
+        request: DownloadRequest(url: '${server.baseUrl}/index.m3u8'),
+        playlist: playlist,
+      );
+    }
+    // Batch import can create several tasks inside one millisecond; their
+    // orders must still be strictly increasing.
+    final orders = [
+      for (final id in ids) (await store.loadTask(id))!.queueOrder,
+    ];
+    for (var i = 1; i < orders.length; i++) {
+      expect(orders[i], greaterThan(orders[i - 1]));
+    }
+
+    engine.setQueueAllowed(true);
+    final deadline = DateTime.now().add(const Duration(seconds: 30));
+    while (completed.length < ids.length &&
+        DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(downloading, ids);
+    await sub.cancel();
+    await engine.dispose();
+  });
+
+  test('restore keeps the arranged queue order across a restart', () async {
+    server.segments[0] = List.filled(16, 7);
+    server.playlist = '''
+#EXTM3U
+#EXT-X-TARGETDURATION:2
+#EXTINF:2,
+seg0.ts
+#EXT-X-ENDLIST
+''';
+    await server.start();
+    final store = InMemoryTaskStore();
+    final config = const EngineConfig(
+      preferMp4: false,
+      taskConcurrency: 1,
+    );
+    final first = DownloadEngine(
+      store: store,
+      config: config,
+      defaultSaveDir: tempDir.path,
+    )..setQueueAllowed(false);
+    final playlist =
+        (await first.parseForPreview(
+          '${server.baseUrl}/index.m3u8',
+        ) as MediaParseResult).media;
+    for (final id in ['a', 'b', 'c']) {
+      await first.startTask(
+        id: id,
+        request: DownloadRequest(url: '${server.baseUrl}/index.m3u8'),
+        playlist: playlist,
+      );
+    }
+    await first.moveQueuedTask('c', first: true);
+    await first.dispose();
+
+    // Restart: the store orders rows by createdAt, which would admit 'a'
+    // first and undo the user's arrangement.
+    final second = DownloadEngine(
+      store: store,
+      config: config,
+      defaultSaveDir: tempDir.path,
+    )..setQueueAllowed(false);
+    await second.restoreUnfinished();
+    final downloading = <String>[];
+    final completed = <String>[];
+    final sub = second.events.listen((event) {
+      if (event is TaskStateChangedEvent &&
+          event.state == TaskState.downloading) {
+        downloading.add(event.taskId);
+      }
+      if (event is TaskCompletedEvent) completed.add(event.taskId);
+    });
+    second.setQueueAllowed(true);
+    final deadline = DateTime.now().add(const Duration(seconds: 30));
+    while (completed.length < 3 && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(downloading, ['c', 'a', 'b']);
+    await sub.cancel();
+    await second.dispose();
   });
 
   test(

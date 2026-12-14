@@ -92,6 +92,17 @@ class DownloadEngine {
 
   /// Task-level concurrency limiter.
   final _TaskSemaphore _taskSemaphore = _TaskSemaphore(3);
+
+  /// Monotonic queue counter backing [EngineTaskRecord.queueOrder].
+  ///
+  /// Wall-clock milliseconds collide when tasks are created in the same
+  /// millisecond (batch import), which makes the queue order depend on map
+  /// iteration instead of insertion. Seeded from the highest persisted order
+  /// so a restart keeps existing tasks ahead of new ones.
+  int _queueSeq = 0;
+
+  int _nextQueueOrder() => ++_queueSeq;
+
   void setQueueAllowed(bool allowed) {
     _taskSemaphore.allowed = allowed;
   }
@@ -245,7 +256,7 @@ class DownloadEngine {
       playlistSnapshot: jsonEncode(playlist.toJson()),
       saveDir: saveDir,
       totalSegments: playlist.segmentCount,
-      queueOrder: now,
+      queueOrder: _nextQueueOrder(),
       createdAt: now,
       updatedAt: now,
     );
@@ -905,9 +916,7 @@ class DownloadEngine {
     _runtimes[id] = runtime;
 
     record.state = TaskState.queued;
-    // Milliseconds, like startTask: mixing microseconds here would make a
-    // retried task sort ahead of every freshly queued one.
-    record.queueOrder = DateTime.now().millisecondsSinceEpoch;
+    record.queueOrder = _nextQueueOrder();
     record.errorMsg = null;
     await _store.saveTask(record);
     _emit(TaskStateChangedEvent(taskId: id, state: TaskState.queued));
@@ -1117,12 +1126,9 @@ class DownloadEngine {
     final target = first
         ? orders.reduce((a, b) => a < b ? a : b) - 1
         : orders.reduce((a, b) => a > b ? a : b) + 1;
-    // Already at that end? Comparing the computed value alone is not enough:
-    // orders are millisecond timestamps, so a task created 1ms after the
-    // current leader would land on exactly `min - 1` without moving.
     final atEnd = first
-        ? queued.values.every((o) => o >= record.queueOrder)
-        : queued.values.every((o) => o <= record.queueOrder);
+        ? orders.every((o) => o >= record.queueOrder)
+        : orders.every((o) => o <= record.queueOrder);
     if (atEnd) return false;
 
     record.queueOrder = target;
@@ -1251,14 +1257,25 @@ class DownloadEngine {
   /// current detection pauses it into a recoverable, actionable state.
   Future<void> restoreUnfinished() async {
     final all = await _store.loadAllTasks();
+    // Seed the queue counter past every persisted order so tasks added after
+    // the restart queue behind the restored ones.
     for (final record in all) {
-      final resumable =
-          record.state == TaskState.downloading ||
-          record.state == TaskState.queued ||
-          record.state == TaskState.merging;
-      if (resumable) {
-        await _coldResume(record);
-      }
+      if (record.queueOrder > _queueSeq) _queueSeq = record.queueOrder;
+    }
+    // Restore in queue order, not the store's createdAt ordering, so the
+    // admission sequence the user arranged survives the restart.
+    final resumable =
+        all
+            .where(
+              (r) =>
+                  r.state == TaskState.downloading ||
+                  r.state == TaskState.queued ||
+                  r.state == TaskState.merging,
+            )
+            .toList()
+          ..sort((a, b) => a.queueOrder.compareTo(b.queueOrder));
+    for (final record in resumable) {
+      await _coldResume(record);
     }
   }
 
