@@ -14,6 +14,11 @@ Kind headings must contain one of Added/Changed/Fixed. -->
 
 ## [0.4.4] - 2026-12-19
 
+### 新增 / Added
+
+- 「复制来源网页」改为复制视频对应的具体网页，而非站点主页。
+  "Copy source page" now copies the video's exact web page instead of the site home page.
+
 ### 修复 / Fixed
 
 - 修复部分需要来源页与浏览器标识的视频链接下载时长时间无反应或提示无权限的问题。

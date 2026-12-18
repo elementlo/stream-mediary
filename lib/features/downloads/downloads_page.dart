@@ -10,6 +10,7 @@ import '../../core/platform/platform_profile.dart';
 import '../../core/theme/design_tokens.dart';
 import '../../core/theme/mediary_colors.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/source_page.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/mediary_card.dart';
 import '../../core/widgets/mediary_scaffold.dart';
@@ -359,6 +360,7 @@ class TaskCard extends ConsumerWidget {
   Future<void> _showContextMenu(BuildContext context, Offset position) async {
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
+    final sourcePage = sourcePageUrl(task.url, refererUrl: task.refererUrl);
     final overlay =
         Overlay.of(context).context.findRenderObject() as RenderBox;
     final taskDir = _taskDirectory();
@@ -375,7 +377,7 @@ class TaskCard extends ConsumerWidget {
           value: _MenuAction.copyLink,
           child: Text(l10n.copyDownloadLink),
         ),
-        if (task.refererUrl != null && task.refererUrl!.isNotEmpty)
+        if (sourcePage != null)
           PopupMenuItem(
             value: _MenuAction.copySourcePage,
             child: Text(l10n.copySourcePage),
@@ -395,9 +397,8 @@ class TaskCard extends ConsumerWidget {
           SnackBar(content: Text(l10n.linkCopied)),
         );
       case _MenuAction.copySourcePage:
-        final referer = task.refererUrl;
-        if (referer == null || referer.isEmpty) return;
-        await Clipboard.setData(ClipboardData(text: referer));
+        if (sourcePage == null) return;
+        await Clipboard.setData(ClipboardData(text: sourcePage));
         messenger.showSnackBar(
           SnackBar(content: Text(l10n.sourcePageCopied)),
         );

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stream_mediary/engine/download_engine.dart';
 import 'package:stream_mediary/engine/m3u8/m3u8_parser.dart';
+import 'package:stream_mediary/engine/m3u8/playlist.dart';
 import 'package:stream_mediary/engine/net/request_headers.dart';
 import 'package:stream_mediary/engine/net/segment_downloader.dart';
 
