@@ -306,6 +306,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get moveLast => '移到末尾';
 
   @override
+  String get movedFirst => '已移到队首，将优先下载';
+
+  @override
+  String get movedLast => '已移到队尾';
+
+  @override
+  String get alreadyFirst => '已在队首';
+
+  @override
+  String get alreadyLast => '已在队尾';
+
+  @override
   String get completionNotifications => '完成通知';
 
   @override
@@ -781,6 +793,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get communityEmptyHint => '来发布第一条留言吧';
+
+  @override
+  String get communityDuplicate => '这条留言已经发布过了，请勿重复发布';
 
   @override
   String get emojiButton => '表情';

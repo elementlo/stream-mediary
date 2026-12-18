@@ -312,6 +312,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get moveLast => 'Move to end';
 
   @override
+  String get movedFirst => 'Moved to the front of the queue';
+
+  @override
+  String get movedLast => 'Moved to the end of the queue';
+
+  @override
+  String get alreadyFirst => 'Already at the front';
+
+  @override
+  String get alreadyLast => 'Already at the end';
+
+  @override
   String get completionNotifications => 'Completion notifications';
 
   @override
@@ -816,6 +828,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get communityEmptyHint => 'Be the first to post';
+
+  @override
+  String get communityDuplicate =>
+      'This message has already been posted. Please don\'t post duplicates.';
 
   @override
   String get emojiButton => 'Emoji';

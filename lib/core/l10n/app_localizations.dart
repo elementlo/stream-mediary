@@ -686,6 +686,30 @@ abstract class AppLocalizations {
   /// **'移到末尾'**
   String get moveLast;
 
+  /// No description provided for @movedFirst.
+  ///
+  /// In zh, this message translates to:
+  /// **'已移到队首，将优先下载'**
+  String get movedFirst;
+
+  /// No description provided for @movedLast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已移到队尾'**
+  String get movedLast;
+
+  /// No description provided for @alreadyFirst.
+  ///
+  /// In zh, this message translates to:
+  /// **'已在队首'**
+  String get alreadyFirst;
+
+  /// No description provided for @alreadyLast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已在队尾'**
+  String get alreadyLast;
+
   /// No description provided for @completionNotifications.
   ///
   /// In zh, this message translates to:
@@ -1561,6 +1585,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'来发布第一条留言吧'**
   String get communityEmptyHint;
+
+  /// No description provided for @communityDuplicate.
+  ///
+  /// In zh, this message translates to:
+  /// **'这条留言已经发布过了，请勿重复发布'**
+  String get communityDuplicate;
 
   /// No description provided for @emojiButton.
   ///

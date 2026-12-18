@@ -19,6 +19,14 @@ import 'package:stream_mediary/providers/app_providers.dart';
 /// Waline drops replies whose `rid` points at another reply, so the app must
 /// send the thread root as `rid` and the direct parent as `pid`, then render
 /// the @mention from `pid`.
+
+/// Restores the real dart:io HttpClient inside a zone. flutter_test installs
+/// a global mock (every request returns 400) once any testWidgets runs;
+/// HttpOverrides.runZoned without a factory falls back to that mock, and a
+/// factory calling `HttpClient()` recurses into itself. An empty subclass
+/// inherits the base createHttpClient, which builds the real client.
+class _RealHttpOverrides extends HttpOverrides {}
+
 void main() {
   WalineComment comment({
     required String id,
@@ -31,8 +39,8 @@ void main() {
         'nick': nick,
         'comment': '<p>body</p>',
         'time': 1796914170000,
-        if (rid != null) 'rid': rid,
-        if (pid != null) 'pid': pid,
+        'rid': ?rid,
+        'pid': ?pid,
       });
 
   group('WalineComment / walineRootId', () {
@@ -70,6 +78,12 @@ void main() {
     late HttpServer server;
     late Map<String, dynamic> received;
 
+    // testWidgets elsewhere in this file installs flutter_test's mock
+    // HttpClient globally (every request returns 400); run these against
+    // the real loopback server inside a zone with real HTTP.
+    Future<T> withRealHttp<T>(Future<T> Function() body) =>
+        HttpOverrides.runWithHttpOverrides(body, _RealHttpOverrides());
+
     setUp(() async {
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       received = {};
@@ -98,27 +112,31 @@ void main() {
     });
 
     test('sends root rid and direct parent pid for nested replies', () async {
-      final client = WalineClient(
-        serverUrl: 'http://127.0.0.1:${server.port}',
-      );
-      await client.postComment(
-        content: 'x',
-        nick: '上天',
-        rid: '20',
-        pid: '21',
-      );
-      expect(received['rid'], '20');
-      expect(received['pid'], '21');
-      expect(received['url'], '/mediary');
+      await withRealHttp(() async {
+        final client = WalineClient(
+          serverUrl: 'http://127.0.0.1:${server.port}',
+        );
+        await client.postComment(
+          content: 'x',
+          nick: '上天',
+          rid: '20',
+          pid: '21',
+        );
+        expect(received['rid'], '20');
+        expect(received['pid'], '21');
+        expect(received['url'], '/mediary');
+      });
     });
 
     test('omits rid/pid for a new top-level post', () async {
-      final client = WalineClient(
-        serverUrl: 'http://127.0.0.1:${server.port}',
-      );
-      await client.postComment(content: 'x', nick: '上天');
-      expect(received.containsKey('rid'), isFalse);
-      expect(received.containsKey('pid'), isFalse);
+      await withRealHttp(() async {
+        final client = WalineClient(
+          serverUrl: 'http://127.0.0.1:${server.port}',
+        );
+        await client.postComment(content: 'x', nick: '上天');
+        expect(received.containsKey('rid'), isFalse);
+        expect(received.containsKey('pid'), isFalse);
+      });
     });
   });
 

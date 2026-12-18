@@ -377,6 +377,14 @@ class TaskListNotifier extends Notifier<Map<String, TaskViewModel>> {
           ...state,
           event.taskId: current.copyWith(errorMsg: event.message),
         };
+      case TaskReorderedEvent():
+        // Apply the new queue position right away; the database stream
+        // confirms it a moment later. Without this the list only re-sorts
+        // after the write round-trip, which reads as "nothing happened".
+        state = {
+          ...state,
+          event.taskId: current.copyWith(queueOrder: event.queueOrder),
+        };
     }
   }
 

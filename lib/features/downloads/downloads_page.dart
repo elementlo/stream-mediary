@@ -296,12 +296,12 @@ class TaskCard extends ConsumerWidget {
               alignment: WrapAlignment.end,
               children: [
                 TextButton.icon(
-                  onPressed: () => engine.moveQueuedTask(task.id, first: true),
+                  onPressed: () => _moveQueued(context, engine, task, true),
                   icon: const Icon(Icons.vertical_align_top_rounded, size: 16),
                   label: Text(l10n.moveFirst),
                 ),
                 TextButton.icon(
-                  onPressed: () => engine.moveQueuedTask(task.id, first: false),
+                  onPressed: () => _moveQueued(context, engine, task, false),
                   icon: const Icon(
                     Icons.vertical_align_bottom_rounded,
                     size: 16,
@@ -331,6 +331,29 @@ class TaskCard extends ConsumerWidget {
           _showContextMenu(context, details.globalPosition),
       child: card,
     );
+  }
+
+  /// Reorders a queued task and confirms the outcome. The list re-sorts from
+  /// the engine event immediately; the snackbar covers the cases where the
+  /// position does not visibly change (already at that end, or the task was
+  /// admitted while the tap was in flight).
+  Future<void> _moveQueued(
+    BuildContext context,
+    DownloadEngine engine,
+    TaskViewModel task,
+    bool first,
+  ) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final moved = await engine.moveQueuedTask(task.id, first: first);
+    if (!context.mounted) return;
+    final String message;
+    if (moved) {
+      message = first ? l10n.movedFirst : l10n.movedLast;
+    } else {
+      message = first ? l10n.alreadyFirst : l10n.alreadyLast;
+    }
+    messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _showContextMenu(BuildContext context, Offset position) async {

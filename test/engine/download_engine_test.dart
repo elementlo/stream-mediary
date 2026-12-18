@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 
@@ -75,6 +76,28 @@ class _FakeHlsServer {
 
   Future<void> stop() async {
     await _server?.close(force: true);
+  }
+}
+
+/// In-memory store whose writes can be held, to prove the reorder event does
+/// not wait for persistence.
+class _SlowSaveStore extends InMemoryTaskStore {
+  bool holdSaves = false;
+  final List<Completer<void>> _held = [];
+
+  @override
+  Future<void> saveTask(EngineTaskRecord task) {
+    if (!holdSaves) return super.saveTask(task);
+    final gate = Completer<void>();
+    _held.add(gate);
+    return gate.future.then((_) => super.saveTask(task));
+  }
+
+  void releaseSaves() {
+    for (final gate in _held) {
+      if (!gate.isCompleted) gate.complete();
+    }
+    _held.clear();
   }
 }
 
@@ -258,6 +281,282 @@ seg0.ts
     expect(downloading, ['second', 'first']);
     await sub.cancel();
     await engine.dispose();
+  });
+
+  test('move-to-end reorders admission and reports no-op moves', () async {
+    server.segments[0] = List.filled(16, 7);
+    server.playlist = '''
+#EXTM3U
+#EXT-X-TARGETDURATION:2
+#EXTINF:2,
+seg0.ts
+#EXT-X-ENDLIST
+''';
+    await server.start();
+    final store = InMemoryTaskStore();
+    final engine = DownloadEngine(
+      store: store,
+      config: const EngineConfig(preferMp4: false, taskConcurrency: 1),
+      defaultSaveDir: tempDir.path,
+    )..setQueueAllowed(false);
+    final playlist =
+        (await engine.parseForPreview(
+          '${server.baseUrl}/index.m3u8',
+        ) as MediaParseResult).media;
+    final downloading = <String>[];
+    final completed = <String>[];
+    final sub = engine.events.listen((event) {
+      if (event is TaskStateChangedEvent &&
+          event.state == TaskState.downloading) {
+        downloading.add(event.taskId);
+      }
+      if (event is TaskCompletedEvent) completed.add(event.taskId);
+    });
+    for (final id in ['a', 'b', 'c']) {
+      await engine.startTask(
+        id: id,
+        request: DownloadRequest(url: '${server.baseUrl}/index.m3u8'),
+        playlist: playlist,
+      );
+    }
+
+    expect(await engine.moveQueuedTask('a', first: false), isTrue);
+    // 'a' is now last; asking again must report a no-op instead of silently
+    // rewriting the same order.
+    expect(await engine.moveQueuedTask('a', first: false), isFalse);
+    // 'b' already leads the remaining queue (a, b, c -> b, c, a).
+    expect(await engine.moveQueuedTask('b', first: true), isFalse);
+    expect(await engine.moveQueuedTask('c', first: true), isTrue);
+    expect(await engine.moveQueuedTask('c', first: true), isFalse);
+
+    // The reorder is persisted, not just held in memory.
+    final orders = {
+      for (final id in ['a', 'b', 'c'])
+        id: (await store.loadTask(id))!.queueOrder,
+    };
+    expect(orders['c']! < orders['b']!, isTrue);
+    expect(orders['b']! < orders['a']!, isTrue);
+
+    engine.setQueueAllowed(true);
+    final deadline = DateTime.now().add(const Duration(seconds: 30));
+    while (completed.length < 3 && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(completed, hasLength(3));
+    expect(downloading, ['c', 'b', 'a']);
+    await sub.cancel();
+    await engine.dispose();
+  });
+
+  test('reorder emits an event before the store write completes', () async {
+    server.segments[0] = List.filled(16, 7);
+    server.playlist = '''
+#EXTM3U
+#EXT-X-TARGETDURATION:2
+#EXTINF:2,
+seg0.ts
+#EXT-X-ENDLIST
+''';
+    await server.start();
+    final store = _SlowSaveStore();
+    final engine = DownloadEngine(
+      store: store,
+      config: const EngineConfig(preferMp4: false, taskConcurrency: 1),
+      defaultSaveDir: tempDir.path,
+    )..setQueueAllowed(false);
+    final playlist =
+        (await engine.parseForPreview(
+          '${server.baseUrl}/index.m3u8',
+        ) as MediaParseResult).media;
+    for (final id in ['x', 'y']) {
+      await engine.startTask(
+        id: id,
+        request: DownloadRequest(url: '${server.baseUrl}/index.m3u8'),
+        playlist: playlist,
+      );
+    }
+
+    final reordered = engine.events
+        .where((e) => e is TaskReorderedEvent)
+        .cast<TaskReorderedEvent>()
+        .first
+        .timeout(const Duration(seconds: 5));
+    store.holdSaves = true;
+    final move = engine.moveQueuedTask('y', first: true);
+    // The UI must learn about the new position without waiting for the write.
+    final event = await reordered;
+    expect(event.taskId, 'y');
+    expect(event.queueOrder, lessThan((await store.loadTask('x'))!.queueOrder));
+    store.holdSaves = false;
+    store.releaseSaves();
+    expect(await move, isTrue);
+    await engine.dispose();
+  });
+
+  test('a retried task queues behind freshly added tasks', () async {
+    server.segments[0] = List.filled(16, 7);
+    server.playlist = '''
+#EXTM3U
+#EXT-X-TARGETDURATION:2
+#EXTINF:2,
+seg0.ts
+#EXT-X-ENDLIST
+''';
+    await server.start();
+    final store = InMemoryTaskStore();
+    final engine = DownloadEngine(
+      store: store,
+      config: const EngineConfig(preferMp4: false, taskConcurrency: 1),
+      defaultSaveDir: tempDir.path,
+    )..setQueueAllowed(false);
+    final playlist =
+        (await engine.parseForPreview(
+          '${server.baseUrl}/index.m3u8',
+        ) as MediaParseResult).media;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await store.saveTask(
+      EngineTaskRecord(
+        id: 'old',
+        url: '${server.baseUrl}/index.m3u8',
+        title: 'old',
+        state: TaskState.failed,
+        saveDir: tempDir.path,
+        playlistSnapshot: jsonEncode(playlist.toJson()),
+        totalSegments: playlist.segmentCount,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await engine.retryTask('old');
+    await engine.startTask(
+      id: 'fresh',
+      request: DownloadRequest(url: '${server.baseUrl}/index.m3u8'),
+      playlist: playlist,
+    );
+    final retried = (await store.loadTask('old'))!.queueOrder;
+    final fresh = (await store.loadTask('fresh'))!.queueOrder;
+    // Queue orders come from one monotonic counter, so a retry never jumps
+    // ahead of tasks queued after it.
+    expect(retried, lessThan(fresh));
+    await engine.dispose();
+  });
+
+  test('tasks created in the same millisecond keep insertion order', () async {
+    server.segments[0] = List.filled(16, 7);
+    server.playlist = '''
+#EXTM3U
+#EXT-X-TARGETDURATION:2
+#EXTINF:2,
+seg0.ts
+#EXT-X-ENDLIST
+''';
+    await server.start();
+    final store = InMemoryTaskStore();
+    final engine = DownloadEngine(
+      store: store,
+      config: const EngineConfig(preferMp4: false, taskConcurrency: 1),
+      defaultSaveDir: tempDir.path,
+    )..setQueueAllowed(false);
+    final playlist =
+        (await engine.parseForPreview(
+          '${server.baseUrl}/index.m3u8',
+        ) as MediaParseResult).media;
+    final downloading = <String>[];
+    final completed = <String>[];
+    final sub = engine.events.listen((event) {
+      if (event is TaskStateChangedEvent &&
+          event.state == TaskState.downloading) {
+        downloading.add(event.taskId);
+      }
+      if (event is TaskCompletedEvent) completed.add(event.taskId);
+    });
+    const ids = ['t0', 't1', 't2', 't3', 't4'];
+    for (final id in ids) {
+      await engine.startTask(
+        id: id,
+        request: DownloadRequest(url: '${server.baseUrl}/index.m3u8'),
+        playlist: playlist,
+      );
+    }
+    // Batch import can create several tasks inside one millisecond; their
+    // orders must still be strictly increasing.
+    final orders = [
+      for (final id in ids) (await store.loadTask(id))!.queueOrder,
+    ];
+    for (var i = 1; i < orders.length; i++) {
+      expect(orders[i], greaterThan(orders[i - 1]));
+    }
+
+    engine.setQueueAllowed(true);
+    final deadline = DateTime.now().add(const Duration(seconds: 30));
+    while (completed.length < ids.length &&
+        DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(downloading, ids);
+    await sub.cancel();
+    await engine.dispose();
+  });
+
+  test('restore keeps the arranged queue order across a restart', () async {
+    server.segments[0] = List.filled(16, 7);
+    server.playlist = '''
+#EXTM3U
+#EXT-X-TARGETDURATION:2
+#EXTINF:2,
+seg0.ts
+#EXT-X-ENDLIST
+''';
+    await server.start();
+    final store = InMemoryTaskStore();
+    final config = const EngineConfig(
+      preferMp4: false,
+      taskConcurrency: 1,
+    );
+    final first = DownloadEngine(
+      store: store,
+      config: config,
+      defaultSaveDir: tempDir.path,
+    )..setQueueAllowed(false);
+    final playlist =
+        (await first.parseForPreview(
+          '${server.baseUrl}/index.m3u8',
+        ) as MediaParseResult).media;
+    for (final id in ['a', 'b', 'c']) {
+      await first.startTask(
+        id: id,
+        request: DownloadRequest(url: '${server.baseUrl}/index.m3u8'),
+        playlist: playlist,
+      );
+    }
+    await first.moveQueuedTask('c', first: true);
+    await first.dispose();
+
+    // Restart: the store orders rows by createdAt, which would admit 'a'
+    // first and undo the user's arrangement.
+    final second = DownloadEngine(
+      store: store,
+      config: config,
+      defaultSaveDir: tempDir.path,
+    )..setQueueAllowed(false);
+    await second.restoreUnfinished();
+    final downloading = <String>[];
+    final completed = <String>[];
+    final sub = second.events.listen((event) {
+      if (event is TaskStateChangedEvent &&
+          event.state == TaskState.downloading) {
+        downloading.add(event.taskId);
+      }
+      if (event is TaskCompletedEvent) completed.add(event.taskId);
+    });
+    second.setQueueAllowed(true);
+    final deadline = DateTime.now().add(const Duration(seconds: 30));
+    while (completed.length < 3 && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(downloading, ['c', 'a', 'b']);
+    await sub.cancel();
+    await second.dispose();
   });
 
   test(
