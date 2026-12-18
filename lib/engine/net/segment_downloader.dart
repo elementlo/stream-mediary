@@ -13,6 +13,7 @@ import 'package:logging/logging.dart';
 
 import '../disk_space.dart';
 import '../m3u8/playlist.dart';
+import 'request_headers.dart';
 import 'roud_decoder.dart';
 
 final Logger _log = Logger('SegmentDownloader');
@@ -93,7 +94,7 @@ class SegmentDownloader {
           options: Options(
             responseType: ResponseType.stream,
             headers: {
-              ...headers,
+              ...effectiveHeaders(url, headers),
               if (byteRange != null && !localRange)
                 'Range': 'bytes=${byteRange.offset}-${byteRange.end}',
             },

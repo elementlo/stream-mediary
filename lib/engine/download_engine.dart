@@ -29,6 +29,7 @@ import 'm3u8/m3u8_parser.dart';
 import 'm3u8/playlist.dart';
 import 'merge/ffmpeg_remuxer.dart';
 import 'merge/ts_merger.dart';
+import 'net/request_headers.dart';
 import 'net/segment_downloader.dart';
 import 'net/roud_decoder.dart';
 import 'scheduler/segment_scheduler.dart';
@@ -162,7 +163,7 @@ class DownloadEngine {
         final response = await _dio.head<void>(
           segment.url,
           options: Options(
-            headers: headers,
+            headers: effectiveHeaders(segment.url, headers),
             connectTimeout: const Duration(seconds: 8),
             receiveTimeout: const Duration(seconds: 8),
           ),
@@ -185,31 +186,55 @@ class DownloadEngine {
     String url,
     Map<String, String> headers,
   ) async {
-    final response = await _dio.get<List<int>>(
-      url,
-      options: Options(
-        responseType: ResponseType.bytes,
-        headers: headers,
-        followRedirects: true,
-        connectTimeout: const Duration(seconds: 30),
-        receiveTimeout: const Duration(seconds: 60),
-      ),
-    );
+    final response = await _fetchPlaylistBytes(url, headers);
     final bytes = response.data ?? const <int>[];
     final wrapped = isPng(bytes);
     final decoded = unwrapRoud(bytes);
-    var finalUri = response.requestOptions.uri;
-    for (final redirect in response.redirects) {
-      finalUri = finalUri.resolveUri(redirect.location);
-    }
-    if (response.redirects.isEmpty) {
-      finalUri = finalUri.resolveUri(response.realUri);
-    }
+    // `realUri` is Dio's final URI after following redirects. Rebuilding it
+    // from `redirects` by hand can derive the wrong base, which in turn makes
+    // every relative segment URL resolve to the wrong host and return 403.
+    final finalUri = response.realUri;
     return (
       utf8.decode(decoded, allowMalformed: true).replaceFirst('\uFEFF', ''),
       finalUri.toString(),
       wrapped,
     );
+  }
+
+  /// Fetches a playlist with browser-like defaults and retries with
+  /// alternative same-site Referers when the host rejects the first attempt.
+  Future<Response<List<int>>> _fetchPlaylistBytes(
+    String url,
+    Map<String, String> headers,
+  ) async {
+    Future<Response<List<int>>> get(Map<String, String> requestHeaders) =>
+        _dio.get<List<int>>(
+          url,
+          options: Options(
+            responseType: ResponseType.bytes,
+            headers: requestHeaders,
+            followRedirects: true,
+            connectTimeout: const Duration(seconds: 30),
+            receiveTimeout: const Duration(seconds: 60),
+          ),
+        );
+
+    final effective = effectiveHeaders(url, headers);
+    try {
+      return await get(effective);
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status != 401 && status != 403) rethrow;
+      for (final referer in refererCandidates(url)) {
+        if (referer == effective['Referer']) continue;
+        try {
+          return await get({...effective, 'Referer': referer});
+        } on DioException {
+          // Host rejected this variant too; try the next candidate.
+        }
+      }
+      rethrow;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -239,7 +264,7 @@ class DownloadEngine {
       refererUrl: request.refererUrl,
       title: title,
       state: TaskState.queued,
-      headers: request.headers,
+      headers: effectiveHeaders(request.url, request.headers),
       customKeyHex: request.customKeyHex,
       customIvHex: request.customIvHex,
       playlistSnapshot: jsonEncode(playlist.toJson()),
@@ -635,7 +660,7 @@ class DownloadEngine {
       uri,
       options: Options(
         responseType: ResponseType.bytes,
-        headers: record.headers,
+        headers: effectiveHeaders(uri, record.headers),
         // Bound the key fetch: a hung key server would otherwise block this
         // segment's scheduler slot indefinitely and freeze the whole task.
         connectTimeout: const Duration(seconds: 30),
@@ -1110,7 +1135,7 @@ class DownloadEngine {
     if (record == null || record.state != TaskState.failed) {
       throw StateError('Only failed tasks can replace their source');
     }
-    final nextHeaders = headers ?? record.headers;
+    final nextHeaders = effectiveHeaders(sourceUrl, headers ?? record.headers);
     final parsed = await parseForPreview(sourceUrl, headers: nextHeaders);
     final String mediaUrl;
     final MediaPlaylist playlist;
