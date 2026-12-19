@@ -54,5 +54,13 @@ String? sourcePageUrl(String downloadUrl, {String? refererUrl}) {
   final path = useParent
       ? '/${parts.join('/')}/'
       : '/${[...parts, name].join('/')}';
-  return uri.replace(path: path, query: null, fragment: null).toString();
+  // Build a fresh Uri: `replace(query: null)` keeps the original query, and
+  // `query: ''` leaves a stray `?#`. A clean origin-only Uri drops both.
+  return Uri(
+    scheme: uri.scheme,
+    userInfo: uri.userInfo.isEmpty ? null : uri.userInfo,
+    host: uri.host,
+    port: uri.port,
+    path: path,
+  ).toString();
 }

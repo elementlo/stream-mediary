@@ -201,10 +201,10 @@ class DownloadEngine {
     final bytes = response.data ?? const <int>[];
     final wrapped = isPng(bytes);
     final decoded = unwrapRoud(bytes);
-    // `realUri` is Dio's final URI after following redirects. Rebuilding it
-    // from `redirects` by hand can derive the wrong base, which in turn makes
-    // every relative segment URL resolve to the wrong host and return 403.
-    final finalUri = response.realUri;
+    // Dio's `realUri` can be a relative path after a redirect (e.g. a
+    // Location of `/sub/index.m3u8`), so resolve it against the original
+    // request URI to get an absolute base for relative segment URLs.
+    final finalUri = response.requestOptions.uri.resolveUri(response.realUri);
     return (
       utf8.decode(decoded, allowMalformed: true).replaceFirst('\uFEFF', ''),
       finalUri.toString(),

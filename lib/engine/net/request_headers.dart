@@ -64,16 +64,20 @@ List<String> refererCandidates(String url) {
   final origin = _sameOrigin(url);
   if (origin != null) candidates.add(origin);
 
+  // Build fresh Uris: `replace(query: null)` keeps the original query (which
+  // often carries a signed token that must not leak into a Referer).
+  Uri clean(String path) => Uri(
+    scheme: uri.scheme,
+    userInfo: uri.userInfo.isEmpty ? null : uri.userInfo,
+    host: uri.host,
+    port: uri.port,
+    path: path,
+  );
+
   final parts = uri.pathSegments;
   if (parts.length > 1) {
     candidates.add(
-      uri
-          .replace(
-            path: '/${parts.sublist(0, parts.length - 1).join('/')}/',
-            query: null,
-            fragment: null,
-          )
-          .toString(),
+      clean('/${parts.sublist(0, parts.length - 1).join('/')}/').toString(),
     );
   }
 
@@ -82,9 +86,7 @@ List<String> refererCandidates(String url) {
     '',
   );
   if (playbackPage.isNotEmpty && playbackPage != uri.path) {
-    candidates.add(
-      uri.replace(path: playbackPage, query: null, fragment: null).toString(),
-    );
+    candidates.add(clean(playbackPage).toString());
   }
   return candidates.toList();
 }
