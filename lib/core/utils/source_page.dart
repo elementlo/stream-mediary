@@ -20,7 +20,7 @@ const Set<String> _genericNames = {
   'player',
 };
 
-final RegExp _playlistExtension = RegExp(
+const RegExp _playlistExtension = RegExp(
   r'\.(m3u8|png|jpe?g|webp|gif)$',
   caseSensitive: false,
 );
