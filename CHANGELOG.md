@@ -12,6 +12,13 @@ Concise bilingual changelog. The website's "What's New" section parses this file
 First line of each bullet is Chinese, the indented second line is English.
 Kind headings must contain one of Added/Changed/Fixed. -->
 
+## [0.4.5] - 2026-12-21
+
+### 修复 / Fixed
+
+- 修复部分播放页类型的视频链接因 Referer 与站点要求不匹配而下载失败的问题。
+  Fixed downloads failing on some playback-page streams because the Referer did not match what the site requires.
+
 ## [0.4.4] - 2026-12-19
 
 ### 新增 / Added
