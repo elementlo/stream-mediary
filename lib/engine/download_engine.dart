@@ -89,6 +89,12 @@ class DownloadEngine {
   final Map<String, TaskRuntime> _runtimes = {};
   final StreamController<EngineEvent> _events =
       StreamController<EngineEvent>.broadcast();
+
+  /// Referer that actually worked when a playlist was fetched (including a
+  /// 401/403 retry). Preview uses this to parse; [startTask] reuses it so the
+  /// key/segment requests carry the exact same header instead of falling back
+  /// to a default that the host may reject.
+  final Map<String, String> _probeReferers = {};
   bool _disposed = false;
 
   /// Task-level concurrency limiter.
@@ -218,28 +224,32 @@ class DownloadEngine {
     String url,
     Map<String, String> headers,
   ) async {
-    Future<Response<List<int>>> get(Map<String, String> requestHeaders) =>
-        _dio.get<List<int>>(
-          url,
-          options: Options(
-            responseType: ResponseType.bytes,
-            headers: requestHeaders,
-            followRedirects: true,
-            connectTimeout: const Duration(seconds: 30),
-            receiveTimeout: const Duration(seconds: 60),
-          ),
-        );
+    Future<Response<List<int>>> fetch(Map<String, String> requestHeaders) async {
+      final response = await _dio.get<List<int>>(
+        url,
+        options: Options(
+          responseType: ResponseType.bytes,
+          headers: requestHeaders,
+          followRedirects: true,
+          connectTimeout: const Duration(seconds: 30),
+          receiveTimeout: const Duration(seconds: 60),
+        ),
+      );
+      final used = requestHeaders['Referer'];
+      if (used != null) _probeReferers[url] = used;
+      return response;
+    }
 
     final effective = effectiveHeaders(url, headers);
     try {
-      return await get(effective);
+      return await fetch(effective);
     } on DioException catch (e) {
       final status = e.response?.statusCode;
       if (status != 401 && status != 403) rethrow;
       for (final referer in refererCandidates(url)) {
         if (referer == effective['Referer']) continue;
         try {
-          return await get({...effective, 'Referer': referer});
+          return await fetch({...effective, 'Referer': referer});
         } on DioException {
           // Host rejected this variant too; try the next candidate.
         }
@@ -251,6 +261,21 @@ class DownloadEngine {
   // ---------------------------------------------------------------------------
   // Task lifecycle
   // ---------------------------------------------------------------------------
+
+  /// Builds the headers persisted for a task. When preview discovered a
+  /// Referer that actually worked for this URL, reuse it for key/segments;
+  /// never override a Referer the caller explicitly supplied.
+  Map<String, String> _taskHeaders(DownloadRequest request) {
+    final hasExplicitReferer = request.headers.keys.any(
+      (k) => k.toLowerCase() == 'referer',
+    );
+    final probe = hasExplicitReferer ? null : _probeReferers[request.url];
+    final merged = <String, String>{
+      ...request.headers,
+      if (probe != null) 'Referer': probe,
+    };
+    return effectiveHeaders(request.url, merged);
+  }
 
   /// Creates and starts a download task from a confirmed request.
   ///
@@ -275,7 +300,7 @@ class DownloadEngine {
       refererUrl: request.refererUrl,
       title: title,
       state: TaskState.queued,
-      headers: effectiveHeaders(request.url, request.headers),
+      headers: _taskHeaders(request),
       customKeyHex: request.customKeyHex,
       customIvHex: request.customIvHex,
       playlistSnapshot: jsonEncode(playlist.toJson()),

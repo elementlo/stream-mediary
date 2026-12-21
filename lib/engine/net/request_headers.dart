@@ -14,11 +14,59 @@ const String defaultUserAgent =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
     '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
+/// Generic playlist file names that carry no page identity.
+const Set<String> _genericNames = {
+  'index',
+  'master',
+  'media',
+  'playlist',
+  'main',
+  'stream',
+  'video',
+  'hls',
+  'manifest',
+  'play',
+  'player',
+};
+
+final RegExp _playlistExtension = RegExp(
+  r'\.(m3u8|png|jpe?g|webp|gif)$',
+  caseSensitive: false,
+);
+
 String? _sameOrigin(String url) {
   final uri = Uri.tryParse(url);
   if (uri == null || !uri.hasScheme || uri.host.isEmpty) return null;
   final origin = Uri(scheme: uri.scheme, host: uri.host, port: uri.port);
   return '$origin/';
+}
+
+/// Returns the most likely Referer for [url].
+///
+/// Many sites (e.g. `/play/<id>/<id>.m3u8`) reject the site root as a Referer
+/// and only accept the concrete playback page. Deriving it here — rather than
+/// defaulting to the origin — keeps the playlist, key and segment requests on
+/// the exact same Referer, which is what those sites require.
+String? preferredReferer(String url) {
+  final uri = Uri.tryParse(url);
+  if (uri == null || !uri.hasScheme || uri.host.isEmpty) return null;
+  final parts = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+  if (parts.isEmpty) return _sameOrigin(url);
+
+  final last = parts.removeLast();
+  final name = last.replaceFirst(_playlistExtension, '');
+  final generic = name.isEmpty || _genericNames.contains(name.toLowerCase());
+  final useParent = generic && parts.isNotEmpty;
+  final path = useParent ? '/${parts.join('/')}/' : '/${[...parts, name].join('/')}';
+  // Build a fresh Uri: `replace(query: null)` keeps the original query (which
+  // often carries a signed token that must not leak into a Referer).
+  return Uri(
+    scheme: uri.scheme,
+    userInfo: uri.userInfo.isEmpty ? null : uri.userInfo,
+    host: uri.host,
+    port: uri.port,
+    path: path,
+  ).toString();
 }
 
 /// Returns [provided] with defaults filled in for any missing `User-Agent`
@@ -44,8 +92,8 @@ Map<String, String> effectiveHeaders(
   });
   if (!hasUserAgent) result['User-Agent'] = defaultUserAgent;
   if (!hasReferer) {
-    final origin = _sameOrigin(url);
-    if (origin != null) result['Referer'] = origin;
+    final referer = preferredReferer(url) ?? _sameOrigin(url);
+    if (referer != null) result['Referer'] = referer;
   }
   return result;
 }
@@ -61,6 +109,8 @@ List<String> refererCandidates(String url) {
     return const <String>[];
   }
   final candidates = <String>{};
+  final preferred = preferredReferer(url);
+  if (preferred != null) candidates.add(preferred);
   final origin = _sameOrigin(url);
   if (origin != null) candidates.add(origin);
 

@@ -10,13 +10,21 @@ import 'in_memory_task_store.dart';
 
 void main() {
   group('effectiveHeaders', () {
-    test('fills a browser UA and a same-origin Referer for a bare URL', () {
+    test('fills a browser UA and the playback page as Referer', () {
       final headers = effectiveHeaders(
         'https://cableav.video/play/kanav/106538.m3u8',
         const {},
       );
       expect(headers['User-Agent'], contains('Mozilla/5.0'));
-      expect(headers['Referer'], 'https://cableav.video/');
+      expect(headers['Referer'], 'https://cableav.video/play/kanav/106538');
+    });
+
+    test('reuses the same Referer for the generic index.m3u8 name', () {
+      final headers = effectiveHeaders(
+        'https://cableav.video/play/kanav/index.m3u8',
+        const {},
+      );
+      expect(headers['Referer'], 'https://cableav.video/play/kanav/');
     });
 
     test('never overrides caller headers regardless of key casing', () {
@@ -68,9 +76,9 @@ void main() {
         final path = request.uri.path;
         if (path == '/play/kanav/index.m3u8') {
           final referer = request.headers.value('referer') ?? '';
-          final accepted =
-              referer == '$base/play/kanav/' ||
-              referer == '$base/play/kanav/index';
+          // Reject the default playback-page Referer so the fallback to the
+          // site root is exercised.
+          final accepted = referer == '$base/';
           if (!accepted) {
             request.response.statusCode = 403;
           } else {
@@ -111,7 +119,7 @@ void main() {
         expect(result, isA<MediaParseResult>());
         expect((result as MediaParseResult).media.segments.length, 1);
         expect(seenReferers.length, greaterThan(1));
-        expect(seenReferers, contains('$base/play/kanav/'));
+        expect(seenReferers, contains('$base/'));
         expect(seenUas.first, contains('Mozilla/5.0'));
       } finally {
         await engine.dispose();
@@ -130,7 +138,7 @@ void main() {
         );
         expect(result.success, isTrue);
         expect(seenUas.single, contains('Mozilla/5.0'));
-        expect(seenReferers.single, '$base/');
+        expect(seenReferers.single, '$base/seg0.ts');
       } finally {
         if (target.existsSync()) await target.delete();
       }
