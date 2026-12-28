@@ -191,7 +191,7 @@ release-notes/                  各版本 GitHub Release 文案
 2. 更新 `CHANGELOG.md`（遵守下方「CHANGELOG 双语约定」），新增 `release-notes/vX.Y.Z.md`。
 3. 两个提交：功能提交 + `chore: bump version to ...`。
 4. 在版本提交上打 tag `vX.Y.Z`，推送 `main` 与 tag。
-5. tag 推送触发 `release.yml`：构建 Android/macOS/iOS/Windows 产物，生成 `SHA256SUMS.txt`，自动发布 GitHub Release（正文取 `release-notes/<tag>.md`）。
+5. tag 推送触发 `release.yml`：构建 Android/macOS/Windows 产物（不再构建 iOS 包），生成 `SHA256SUMS.txt`，自动发布 GitHub Release（正文取 `release-notes/<tag>.md`）。
 6. 改动 `CHANGELOG.md` 或 `website/**` 会触发 `website.yml`：校验 changelog 格式后构建并部署官网到 GitHub Pages。
 
 ### CHANGELOG 双语约定（强制）

@@ -108,40 +108,6 @@ jobs:
           name: macos
           path: release/*
 
-  build-ios:
-    runs-on: macos-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-
-      - name: Install dependencies
-        run: flutter pub get
-
-      - name: Run code generation
-        run: dart run build_runner build --delete-conflicting-outputs
-
-      - name: Build unsigned iOS app
-        run: flutter build ios --release --no-codesign
-
-      - name: Stage artifact for manual signing
-        run: |
-          mkdir -p release
-          ditto -c -k --keepParent build/ios/iphoneos/Runner.app \
-            release/Mediary-ios-unsigned.app.zip
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: ios
-          path: release/*
-
   build-windows:
     runs-on: windows-latest
     steps:
@@ -186,7 +152,7 @@ jobs:
   release:
     # Only publish a GitHub Release for version tags; manual runs stop at artifacts.
     if: github.ref_type == 'tag'
-    needs: [build-android, build-ios, build-macos, build-windows]
+    needs: [build-android, build-macos, build-windows]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout release notes

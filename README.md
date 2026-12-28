@@ -104,7 +104,8 @@ Mediary 可以独立使用（手动粘贴 `.m3u8` 地址），但配合官方 Ch
 | Windows x64 | `Mediary-windows-x64.zip`（解压后运行 `Mediary.exe`） |
 | macOS | `Mediary-macos-<架构>.zip`（内含 `Mediary.app`） |
 | Android | ARM64 / ARMv7 `.apk` |
-| iOS | 无签名 `.app.zip`，需自行签名后侧载 |
+
+iOS 不再提供预编译包，可自行 `flutter build ios` 构建。
 
 ## 🚀 快速开始
 
