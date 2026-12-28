@@ -10,6 +10,7 @@ import '../../core/widgets/desktop_window_frame.dart';
 import '../../core/widgets/status_badge.dart';
 import '../../engine/task/task_state.dart';
 import '../../providers/app_providers.dart';
+import '../../providers/unread_badges.dart';
 
 /// Adaptive navigation shell.
 ///
@@ -18,7 +19,7 @@ import '../../providers/app_providers.dart';
 /// - `>= 1024`  → expanded rail carrying app identity and a live summary of
 ///   in-progress work, which is the desktop convention and puts useful state
 ///   where the eye already is.
-class AdaptiveShell extends ConsumerWidget {
+class AdaptiveShell extends ConsumerStatefulWidget {
   const AdaptiveShell({
     super.key,
     required this.location,
@@ -28,6 +29,11 @@ class AdaptiveShell extends ConsumerWidget {
   final String location;
   final Widget child;
 
+  @override
+  ConsumerState<AdaptiveShell> createState() => _AdaptiveShellState();
+}
+
+class _AdaptiveShellState extends ConsumerState<AdaptiveShell> {
   static const List<_Destination> _destinations = [
     _Destination(
       path: '/downloads',
@@ -56,6 +62,32 @@ class AdaptiveShell extends ConsumerWidget {
     ),
   ];
 
+  @override
+  void initState() {
+    super.initState();
+    // Anything that lands while the tab is on screen has been seen.
+    ref.listenManual(unreadCompletedProvider, (_, _) => _viewed());
+    ref.listenManual(unreadCommentsProvider, (_, _) => _viewed());
+  }
+
+  @override
+  void didUpdateWidget(covariant AdaptiveShell old) {
+    super.didUpdateWidget(old);
+    // Deferred: providers may not be modified while the tree is building.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _viewed());
+  }
+
+  /// Clears the unread counts of whichever tab is now on screen.
+  void _viewed() {
+    if (!mounted) return;
+    if (widget.location.startsWith('/history')) {
+      ref.read(unreadCompletedProvider.notifier).clear();
+    }
+    if (widget.location.startsWith('/community')) {
+      ref.read(unreadCommentsProvider.notifier).markSeen().ignore();
+    }
+  }
+
   int _indexFor(String path) {
     final i = _destinations.indexWhere((d) => path.startsWith(d.path));
     return i < 0 ? 0 : i;
@@ -65,10 +97,18 @@ class AdaptiveShell extends ConsumerWidget {
       context.go(_destinations[index].path);
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final profile = context.platformProfile;
+    final location = widget.location;
     final selected = _indexFor(location);
+    final unread = [
+      0,
+      ref.watch(unreadCompletedProvider),
+      0,
+      ref.watch(unreadCommentsProvider),
+      0,
+    ];
 
     final labels = [
       l10n.navDownloads,
@@ -89,13 +129,13 @@ class AdaptiveShell extends ConsumerWidget {
             destinations: [
               for (var i = 0; i < _destinations.length; i++)
                 NavigationDestination(
-                  icon: Icon(_destinations[i].icon),
+                  icon: _navIcon(_destinations[i].icon, unread[i]),
                   label: labels[i],
                 ),
             ],
             newDownloadLabel: l10n.newDownload,
             location: location,
-            child: child,
+            child: widget.child,
           );
         }
 
@@ -105,18 +145,25 @@ class AdaptiveShell extends ConsumerWidget {
           destinations: [
             for (var i = 0; i < _destinations.length; i++)
               NavigationRailDestination(
-                icon: Icon(_destinations[i].icon),
+                icon: _navIcon(_destinations[i].icon, unread[i]),
                 label: Text(labels[i]),
               ),
           ],
           extended: form == NavForm.railExtended,
           newDownloadLabel: l10n.newDownload,
-          child: child,
+          child: widget.child,
         );
       },
     );
   }
 }
+
+/// Navigation icon carrying an unread count badge.
+Widget _navIcon(IconData icon, int count) => Badge.count(
+  count: count,
+  isLabelVisible: count > 0,
+  child: Icon(icon),
+);
 
 class _Destination {
   const _Destination({

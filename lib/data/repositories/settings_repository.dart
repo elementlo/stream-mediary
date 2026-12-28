@@ -19,6 +19,8 @@ class SettingsRepository {
   static const String keyMergePreference = 'merge_preference';
   static const String keyFfmpegPath = 'ffmpeg_path';
   static const String keyBoardNick = 'board_nick';
+  static const String keyBoardCommentsSeenAt = 'board_comments_seen_at';
+  static const String keyHistoryUnreadCompleted = 'history_unread_completed';
   static const String keyWifiOnly = 'wifi_only';
   static const String keyChargingOnly = 'charging_only';
   static const String keySequentialQueue = 'sequential_queue';
@@ -82,6 +84,22 @@ class SettingsRepository {
   Future<String?> boardNick() => _db.settingValue(keyBoardNick);
 
   Future<void> setBoardNick(String nick) => _db.setSetting(keyBoardNick, nick);
+
+  /// Epoch ms of the newest board comment the user has seen; comments newer
+  /// than this count as unread. Null until the board was first opened.
+  Future<int?> boardCommentsSeenAt() async =>
+      int.tryParse(await _db.settingValue(keyBoardCommentsSeenAt) ?? '');
+
+  Future<void> setBoardCommentsSeenAt(int at) =>
+      _db.setSetting(keyBoardCommentsSeenAt, '$at');
+
+  /// Downloads finished since the history tab was last opened.
+  Future<int> historyUnreadCompleted() async =>
+      int.tryParse(await _db.settingValue(keyHistoryUnreadCompleted) ?? '') ??
+      0;
+
+  Future<void> setHistoryUnreadCompleted(int count) =>
+      _db.setSetting(keyHistoryUnreadCompleted, '$count');
 
   /// HTTP proxy host for download traffic; null/empty means direct.
   Future<String?> proxyHost() => _db.settingValue(keyProxyHost);

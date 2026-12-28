@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -28,6 +29,9 @@ class _StreamMediaryAppState extends ConsumerState<StreamMediaryApp> {
   /// not on every rebuild of the app widget.
   static bool _boardPrefetchStarted = false;
 
+  /// Keeps the board prefetch fresh so reply badges surface on their own.
+  Timer? _boardPoll;
+
   /// One-shot guard for the startup update check (same reasoning).
   static bool _updateCheckStarted = false;
 
@@ -54,6 +58,7 @@ class _StreamMediaryAppState extends ConsumerState<StreamMediaryApp> {
 
   @override
   void dispose() {
+    _boardPoll?.cancel();
     DownloadLinkService.instance.removeListener(_openDownloadLink);
     super.dispose();
   }
@@ -119,6 +124,9 @@ class _StreamMediaryAppState extends ConsumerState<StreamMediaryApp> {
       _boardPrefetchStarted = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         ref.read(boardPrefetchProvider.future).ignore();
+        _boardPoll = Timer.periodic(const Duration(minutes: 5), (_) {
+          if (mounted) ref.invalidate(boardPrefetchProvider);
+        });
       });
     }
 
