@@ -12,6 +12,17 @@ Concise bilingual changelog. The website's "What's New" section parses this file
 First line of each bullet is Chinese, the indented second line is English.
 Kind headings must contain one of Added/Changed/Fixed. -->
 
+## [0.4.6] - 2026-12-28
+
+### 新增 / Added
+
+- 「历史」tab 新增红点，显示自上次打开以来新完成的下载数，点击后清除。
+  The History tab now shows a badge with the number of downloads finished since it was last opened; it clears when the tab is opened.
+- 「留言板」tab 新增红点，显示自上次打开以来新增的留言数，点击后清除。
+  The Community tab now shows a badge with the number of new comments since it was last opened; it clears when the tab is opened.
+- 红点计数在重启应用后保留，直到打开对应 tab。
+  Badge counts survive an app restart until the corresponding tab is opened.
+
 ## [0.4.5] - 2026-12-21
 
 ### 修复 / Fixed
